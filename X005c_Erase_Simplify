@@ -1,0 +1,322 @@
+/**** Start of imports. If edited, may not auto-convert in the playground. ****/
+var Bd_M = ee.FeatureCollection("projects/ee-xujianpeng0305/assets/Mining/Boundaries_Maus"),
+    Bd_X = ee.FeatureCollection("projects/ee-xujianpeng0305/assets/Mining/Boundaries_xhp_2022"),
+    Test_Jiujiang = 
+    /* color: #d63000 */
+    /* shown: false */
+    ee.Geometry.Point([115.54866892460143, 29.80148806831993]),
+    Test_Tongling = 
+    /* color: #d63000 */
+    /* shown: false */
+    ee.Geometry.Point([117.81536287484766, 30.847407110641516]),
+    WorldCover10m2020 = ee.ImageCollection("ESA/WorldCover/v100"),
+    DLR_settlement2015 = ee.Image("DLR/WSF/WSF2015/v1"),
+    testBoundaries = 
+    /* color: #d63000 */
+    /* shown: false */
+    /* displayProperties: [
+      {
+        "type": "rectangle"
+      },
+      {
+        "type": "rectangle"
+      },
+      {
+        "type": "rectangle"
+      }
+    ] */
+    ee.FeatureCollection(
+        [ee.Feature(
+            ee.Geometry.Polygon(
+                [[[105.90122824355126, 58.34464670323912],
+                  [105.90122824355126, 57.78678728188275],
+                  [109.94419699355126, 57.78678728188275],
+                  [109.94419699355126, 58.34464670323912]]], null, false),
+            {
+              "system:index": "0"
+            }),
+        ee.Feature(
+            ee.Geometry.Polygon(
+                [[[104.31919699355126, 46.905956426596354],
+                  [104.31919699355126, 45.44544680698558],
+                  [110.82310324355126, 45.44544680698558],
+                  [110.82310324355126, 46.905956426596354]]], null, false),
+            {
+              "system:index": "1"
+            }),
+        ee.Feature(
+            ee.Geometry.Polygon(
+                [[[103.61607199355126, 25.30524443593031],
+                  [103.61607199355126, 24.66793194550339],
+                  [108.88950949355126, 24.66793194550339],
+                  [108.88950949355126, 25.30524443593031]]], null, false),
+            {
+              "system:index": "2"
+            })]),
+    GLOBAL_CCDC = ee.ImageCollection("GOOGLE/GLOBAL_CCDC/V1"),
+    test_Erase = 
+    /* color: #d63000 */
+    /* shown: false */
+    ee.Geometry.Point([-86.35631659064855, 38.13686074047142]),
+    Bd_merged = ee.FeatureCollection("projects/ee-xujianpeng0305/assets/Mining/Boundaries_82078_stableGreenRatio"),
+    Bd_erased = ee.FeatureCollection("projects/ee-xujianpeng0305/assets/Mining/Boundaries_Erased_78245");
+/***** End of imports. If edited, may not auto-convert in the playground. *****/
+var maxError = 1;
+
+
+var visualization_WorldCover = {
+  bands: ['Map'],
+};
+
+var WorldCover2020 = WorldCover10m2020.first();
+Map.addLayer(WorldCover2020, visualization_WorldCover, 'WorldCover2020', false);
+
+var opacity = 0.75;
+var blackBackground = ee.Image(0);
+Map.addLayer(blackBackground, null, 'Black background', false, opacity);
+
+var visualization = {
+  min: 0,
+  max: 255,
+};
+Map.addLayer(DLR_settlement2015, visualization, 'Human settlement areas', false);
+
+
+
+
+Map.addLayer(ee.Image().paint(Bd_M, 0, 3), {palette: ['ff0000']}, "Boundary Maus", false);
+Map.addLayer(ee.Image().paint(Bd_X, 0, 2), {palette: ['0000ff']}, "Boundary Xie", false);
+
+
+
+
+
+
+function zonalStat_fea(fea){
+  
+  fea = ee.Feature(fea);
+  
+  
+  var stat = ee.Image.pixelArea().addBands(WorldCover2020).reduceRegion({
+    reducer: ee.Reducer.sum().group(1, 'code'),
+    geometry: fea.geometry(maxError),
+    scale: 10,
+    maxPixels: 1e13,
+    bestEffort: true,
+  });
+  
+  var centroid = fea.geometry(maxError).centroid(maxError);
+  return ee.Feature(centroid, stat).set('fid', fea.id());
+}
+  
+
+
+
+
+function getGreenRegion(image){
+  image = ee.Image(image);
+  var green_codes = ee.List([10,20,30,40,70,90,95,100]);
+  
+  var green_regions = green_codes.map(function(i){
+    return image.eq(ee.Number(i));
+  })
+  
+  var greenRegion = ee.ImageCollection(green_regions).reduce(ee.Reducer.sum()).gte(1).rename("greenRegion");
+  
+  return ee.Image(greenRegion);
+}
+
+
+var stableRegion = GLOBAL_CCDC.map(getStableRegion).mosaic();
+var greenRegion = getGreenRegion(WorldCover2020);
+
+var stable_green = stableRegion.and(greenRegion).rename("stableGreen");
+
+stable_green = stable_green.clipToCollection(Bd_merged);
+
+Map.addLayer(stableRegion.selfMask(), {palette: ['0f0f0f']}, "Stable", false);
+Map.addLayer(greenRegion.selfMask(), {palette: ['00ff00']}, "Green", false);
+Map.addLayer(stable_green.selfMask(), {palette: ['60b100'], opacity: 0.6}, "Stable_Green", false);
+
+
+
+
+function getStableRegion(ccdImg){
+  
+  ccdImg = ee.Image(ccdImg);
+  
+  var stableRegion = ccdImg.select("tBreak").arrayGet(0).eq(0).rename("stableRegion");
+  
+  return stableRegion;
+}
+
+// Map.addLayer(ee.Image().paint(Bd_merged, 0, 3), {palette: ['ff0000']}, "Boundary merged", false);
+
+
+var test_mine = Bd_merged.filterBounds(test_Erase).first();
+print("test_mine", test_mine);
+
+
+var maxError = 100;
+
+
+function eraseStableGreen_OnBoundaries(mine){
+  
+  var mine_bound = ee.Feature(mine).geometry().bounds();
+  
+  var mine_buffer = mine.geometry().buffer(30);
+  
+  
+  var connectedComponents = stable_green.clip(mine_buffer).selfMask().connectedComponents({
+    connectedness: ee.Kernel.square(1), // 8-connectedness
+    maxSize: 1024 // Adjust as needed to avoid memory errors
+  });
+    
+  
+  // Get the connected components as features.
+  var patches = connectedComponents.reduceToVectors({
+    geometry: mine_buffer, // Use the bounds of the lines for faster processing
+    scale: 30, // Adjust based on your desired scale
+    geometryType: 'polygon',
+    eightConnected: true,
+    labelProperty: 'patch_id',
+    reducer: ee.Reducer.first()
+  });
+  
+  // return patches;
+  
+  var intersected = patches.filter(ee.Filter.isContained({
+    leftField: ".geo",
+    rightValue: mine.geometry(),
+    // rightField: ".geo",
+  }).not())
+  
+  // return ee.FeatureCollection(intersected);
+  
+  var erased_boundaries = mine.geometry().difference(intersected.geometry(), 30)
+    .simplify(maxError);
+  
+  
+  
+  var largest = erased_boundaries.geometries().map(function(geo){
+    var fea = ee.Feature(ee.Geometry(geo), {});
+    return fea.set('area', fea.area(maxError));
+  })
+  
+  largest = ee.FeatureCollection(largest).limit(1, 'area', false).first();
+  
+  largest = ee.Feature(largest);
+
+  
+  // WHAT IF largest is null? Which means that whole mine is stable green.
+  return ee.Feature(mine).setGeometry(largest.geometry());
+  // return largest.copyProperties(mine);
+}
+
+// Object-based analysis
+
+var test_eraseStableGreen_OnBoundaries = eraseStableGreen_OnBoundaries(test_mine);
+print("test_eraseStableGreen_OnBoundaries", test_eraseStableGreen_OnBoundaries);
+
+test_eraseStableGreen_OnBoundaries = ee.Feature(test_eraseStableGreen_OnBoundaries);
+
+// Select objects that intersect with boundaries
+
+
+var erased_boundaries = Bd_merged.map(eraseStableGreen_OnBoundaries);
+
+
+function calc_StableGreenRatio(fea){
+  
+  var SG_ratio = stable_green.rename("stableGreen").reduceRegion({
+    reducer: ee.Reducer.mean(),
+    geometry: fea.geometry(),
+    scale: 30,
+  })
+  
+  return ee.Feature(fea).set(SG_ratio);
+}
+
+
+
+
+
+
+function refineBoundaries(Boundaries){
+  
+  Boundaries = ee.FeatureCollection(Boundaries);
+  
+  // var filter_stableRegion = ee.Filter.gt("stableRegion", 0).and(ee.Filter.lt("stableRegion", 0.8));
+  var filter_stableRegion = ee.Filter.and(ee.Filter.gt("stableGreen", 0), ee.Filter.lt("stableGreen", 0.8));
+  
+  var Boundaries_toRefine = Boundaries.filter(filter_stableRegion)
+    .map(eraseStableGreen_OnBoundaries);
+    
+  var Boundaries_noRefine = Boundaries.filter(filter_stableRegion.not());
+  
+  var Boundaries_new = Boundaries_toRefine.merge(Boundaries_noRefine).map(function(fea){
+    return fea.set("Ha_erased", fea.area(10));
+  });
+  
+  return Boundaries_new
+}
+
+
+var boundaries_erased = refineBoundaries(Bd_merged)
+
+
+
+// for (var i = 25; i< 42; i++){
+//   var stepSize = 2000;
+//   var subset = ee.FeatureCollection(boundaries_erased.toList(stepSize, i * stepSize));
+  
+//   var descrip = "Boundaries_82078_erased_2k_" + i.toString();
+//   Export.table.toAsset({
+//     collection: subset,
+//     description: descrip,
+//     assetId: "Mining/" + descrip,
+//   });
+// }
+
+
+
+
+
+var Bd_M = ee.FeatureCollection("projects/ee-xujianpeng0305/assets/Mining/Boundaries_Maus"),
+    Bd_X = ee.FeatureCollection("projects/ee-xujianpeng0305/assets/Mining/Boundaries_xhp_2022");
+    
+
+
+
+var Boundaries_merged = ui.Map.FeatureViewLayer({
+  assetId: "projects/ee-xujianpeng0305/assets/Mining/FView_Boundaries_merged",
+  visParams: {
+    width: 7.0,
+    polygonStrokeColor: "red",
+    polygonFillOpacity: 0,
+  },
+  name: "Boundaries_merged",
+  shown: true,
+})
+
+
+Map.add(Boundaries_merged);
+
+
+Map.addLayer(ee.Image().paint(Bd_M, 0, 3), {palette: ['00ff00']}, "Boundary Maus", false);
+Map.addLayer(ee.Image().paint(Bd_X, 0, 2), {palette: ['0000ff']}, "Boundary Xie", false);
+Map.addLayer(ee.Image().paint(Bd_erased, 0, 4), {palette: ['ffff00']}, "Boundary Erased", false);
+
+
+Map.addLayer(test_eraseStableGreen_OnBoundaries, {}, "test_eraseStableGreen_OnBoundaries");
+
+print("Bd_erased", Bd_erased.size());
+
+print(Bd_erased.limit(3));
+
+Bd_erased = Bd_erased.filter(ee.Filter.lt('stableGreen', 0.8))
+
+print("Bd_erased", Bd_erased.size());
+
+Bd_erased = Bd_erased.filter()
+print("Bd_erased", Bd_erased.size());

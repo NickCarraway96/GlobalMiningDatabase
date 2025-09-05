@@ -1,0 +1,50 @@
+/**** Start of imports. If edited, may not auto-convert in the playground. ****/
+var geometry = /* color: #d63000 */ee.Geometry.Point([8.109402916653927, 35.949459171582916]),
+    Active = /* color: #98ff00 */ee.Geometry.Point([117.23517558373935, -0.4798719500577965]);
+/***** End of imports. If edited, may not auto-convert in the playground. *****/
+
+var mines = ee.FeatureCollection("projects/millet-zju-2024/assets/Mining/Boundaries_74729_Erased_centroid_status_Region_sizeClass")
+
+
+var imports = require('users/xujianpeng0305/MiningS:Publish/X004_DevYear');
+var devMap = imports.development;
+var recMap = imports.reclamation;
+
+var palettes = require('users/gena/packages:palettes');
+var palette = palettes.colorbrewer.RdYlGn[9];
+
+Map.addLayer(devMap.selfMask(), {min: 1990, max: 2022, palette: palette, opacity: 0.6}, 'development');
+Map.addLayer(recMap.selfMask(), {min: 1990, max: 2022, palette: palette, opacity: 0.6}, 'reclamation');
+
+print("mines", mines.limit(3));
+
+var mines_abd = mines.filter(ee.Filter.eq('status', -1))
+  // .filter(ee.Filter.eq("Tr_BSP", 'decreasing'))
+  // .filter(ee.Filter.eq("Tr_NDVI", 'decreasing'))
+  // .filter(ee.Filter.eq("Tr_NTL", 'decreasing'))
+  .filter(ee.Filter.gt('Ha_erased', 100))
+  .sort('Ha_erased', false);
+  
+print("mines_abd ", mines_abd); // 11
+print("Ha_erased", mines_abd.aggregate_array('Ha_erased'))
+
+
+var mines_act = mines.filter(ee.Filter.eq('status', 1))
+  // .filter(ee.Filter.eq("Tr_BSP", 'increasing'))
+  // .filter(ee.Filter.eq("Tr_NDVI", 'increasing'))
+  // .filter(ee.Filter.eq("Tr_NTL", 'increasing'))
+  .filter(ee.Filter.gt('Ha_erased', 100))
+  .sort('Ha_erased', false);
+
+  
+print("mines_act", mines_act);
+print("Ha_erased", mines_act.aggregate_array('Ha_erased'))
+
+
+Map.addLayer(ee.Image().paint(mines_abd, 0, 3), {palette: ['00ff00']}, "mines_abd img", false);
+Map.addLayer(ee.Image().paint(mines_act, 0, 2), {palette: ['ff0000']}, "mines_act img", false);
+
+Map.addLayer(mines_abd, {}, 'mines_abd', false);
+Map.addLayer(mines_act, {}, 'mines_act', false);
+
+Map.centerObject(mines.filter(ee.Filter.eq('Row', 75358)), 15);

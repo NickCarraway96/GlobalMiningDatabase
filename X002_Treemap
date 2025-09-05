@@ -1,0 +1,194 @@
+/**** Start of imports. If edited, may not auto-convert in the playground. ****/
+var GAUL = ee.FeatureCollection("FAO/GAUL_SIMPLIFIED_500m/2015/level0"),
+    LSIB = ee.FeatureCollection("USDOS/LSIB_SIMPLE/2017"),
+    KBA = ee.FeatureCollection("users/xujianpeng0305/Layers/KBA/kba"),
+    WorldCover10m2020 = ee.ImageCollection("ESA/WorldCover/v100"),
+    WorldCover10m2021 = ee.ImageCollection("ESA/WorldCover/v200"),
+    mines = ee.FeatureCollection("projects/ee-xujianpeng0305/assets/Mining/Boundaries_Erased_78245");
+/***** End of imports. If edited, may not auto-convert in the playground. *****/
+var WorldCover = WorldCover10m2021.first();
+
+print("GAUL", GAUL.limit(3));
+print("LSIB", LSIB.limit(3));
+
+
+print("mines", mines.limit(3));
+
+
+function getGreenRegion(image){
+  image = ee.Image(image);
+  var green_codes = ee.List([10,20,30,40,90,95,100]);
+  
+  var green_regions = green_codes.map(function(i){
+    return image.eq(ee.Number(i));
+  })
+  
+  var greenRegion = ee.ImageCollection(green_regions).reduce(ee.Reducer.sum()).gte(1).rename("greenRegion");
+  
+  return ee.Image(greenRegion);
+}
+
+var greenRegion = getGreenRegion(WorldCover);
+
+
+
+
+function Join_mines2counties(mines, countries){
+  
+  var Join = ee.Join.saveAll({'matchesKey': 'matches', 'outer': false});
+  
+  var Filter = ee.Filter.intersects({'leftField': ".geo", 'rightField': '.geo'});
+  
+  var countries_J_mines = Join.apply(countries, mines, Filter);
+  
+  return countries_J_mines;
+}
+
+
+
+// print("countries_mit_mines", countries_mit_mines.limit(2));
+
+
+// function getStat4country(fea){
+  
+//   var mines_Cy = ee.FeatureCollection(ee.List(fea.get("matches")));
+  
+//   var Area_Km2 = mines_Cy.aggregate_sum("Ha_erased").divide(1e6);
+  
+//   var green2021 = greenRegion.reduceRegion({
+//     reducer: ee.Reducer.mean(),
+//     maxPixels: 1e13,
+//     bestEffort: true,
+//     scale: 10,
+//     geometry: mines_Cy.geometry(),
+//   });
+  
+//   return fea.set('Green2021', green2021, 'Area_Km2', Area_Km2);
+// }
+
+
+function calcGreen2021(fea){
+  
+  var green2021 = greenRegion.rename("Green2021").reduceRegion({
+    reducer: ee.Reducer.mean(),
+    maxPixels: 1e13,
+    bestEffort: true,
+    scale: 10,
+    geometry: fea.geometry(),
+  });
+  
+  var Ha_erased = ee.Number(fea.get("Ha_erased")).divide(1e4);
+  
+  return fea.set(green2021).set('Ha_erased', Ha_erased);
+}
+
+
+
+
+function copyProperties2mines(fea){
+  
+  var mines_Cy = ee.FeatureCollection(ee.List(fea.get("matches")));
+
+  mines_Cy = mines_Cy.map(function(mine){
+    return ee.Feature(mine).copyProperties(fea, ['country_na', 'wld_rgn']);
+  })
+
+  mines_Cy = mines_Cy.map(calcGreen2021);  
+  return mines_Cy;
+}
+
+
+
+
+
+
+// var fields = ["country_na", "wld_rgn", "Area_Km2", "Green2021"];
+var fields = ['Row', "country_na", "wld_rgn", "Ha_erased", "Green2021", "Green_2023", 'stableGreen', 'Hectare'];
+
+// print("countries_mit_mines", countries_mit_mines.limit(1));
+
+// function export_byContinent(){
+  
+//   // var list_Continent = LSIB.aggregate_array('wld_rgn').distinct();
+//   // print("list_Continent", list_Continent);
+//   var list_Continent = [
+//     "Africa",
+//     "E Asia",
+//     "Europe",
+//     "N Asia",
+//     "S Asia",
+//     "Oceania",
+//     "SE Asia",
+//     "SW Asia",
+//     "Australia",
+//     "Caribbean",
+//     "Antarctica",
+//     "S Atlantic",
+//     "Central Asia",
+//     "Indian Ocean",
+//     "North America",
+//     "South America",
+//     "Central America"
+//   ]
+  
+//   for (var i=0; i<list_Continent.length; i++){
+    
+//     var conti = list_Continent[i];
+    
+//     var conti_rep = conti.replace(' ', '_');
+        
+//     var LSIB_subset = LSIB.filter(ee.Filter.eq('wld_rgn', conti));
+    
+//     var countries_mit_mines = Join_mines2counties(mines, LSIB_subset);
+//     var countries_stat = countries_mit_mines.map(getStat4country);
+
+
+//     Export.table.toDrive({
+//       collection: countries_stat,
+//       description: "Treemap_DataFrame_byContinent_" + conti_rep,
+//       folder: "Mining",
+//       fileFormat: "CSV",
+//       selectors: fields,
+//     })
+//   }
+// }
+
+
+// export_byContinent();
+
+
+
+for (var i = 0; i< 9; i++){
+  var stepSize = 1e4;
+  var subset = ee.FeatureCollection(mines.toList(stepSize, i * stepSize));
+  
+  var mines_mit_countryProperty = Join_mines2counties(subset, LSIB);
+  mines_mit_countryProperty = mines_mit_countryProperty.map(copyProperties2mines);
+
+  mines_mit_countryProperty = mines_mit_countryProperty.flatten();
+  
+  Export.table.toDrive({
+    collection: mines_mit_countryProperty,
+    description: "Boundaries_78245_erased_treemap_10k_beta_" + i.toString(),
+    folder: "Mining",
+    fileFormat: "CSV",
+    selectors: fields,
+  })
+}
+
+
+
+
+// for (var i = 0; i< 9; i++){
+//   var stepSize = 1e4;
+//   var subset = ee.FeatureCollection(Bds_rec.toList(stepSize, i * stepSize));
+  
+//   Export.table.toDrive({
+//     collection: subset,
+//     description: "Boundaries_82078_erased_reclamationRatio_10k_" + i.toString(),
+//     folder: "Mining",
+//     fileFormat: "CSV",
+//     selectors: fields_reclamationRatio,
+//   })
+  
+// }

@@ -1,0 +1,68 @@
+
+// var elevation = ee.Image("NOAA/NGDC/ETOPO1");
+// var mask = elevation.reduce(ee.Reducer.max())
+//   .lt(0);
+// Map.addLayer(elevation);
+
+// print("mask", mask);
+// Map.addLayer(mask);
+
+
+function filter_Bd_erased(){
+  
+  var Bd = ee.FeatureCollection("projects/ee-xujianpeng0305/assets/Mining/Boundaries_Erased_78245");
+  
+  var Bd_filtered = Bd.filter(ee.Filter.lt('stableGreen', 0.8));
+
+  function modify_Ha_erased(fea){
+    var Ha_erased = ee.Number(fea.get("Ha_erased")).divide(1e4);
+    return fea.set("Ha_erased", Ha_erased);
+  }
+  
+  Bd_filtered = Bd_filtered.map(modify_Ha_erased);
+  
+  Bd_filtered = Bd_filtered.filter(ee.Filter.lessThanOrEquals({
+    'leftField': 'Ha_erased',
+    'rightField': 'Hectare',
+  })).filter(ee.Filter.gt('Ha_erased', 0));
+ 
+  return Bd_filtered; 
+}
+
+var Bd_erased = filter_Bd_erased();
+
+print("size: ", Bd_erased.size()); // 74807
+
+print("Bd_erased", Bd_erased.limit(3));
+
+function classifySize(feaCol, size_property, thr_1, thr_2){
+  var area_discretization = feaCol.map(function(fea){
+    
+    var area = ee.Number(fea.get(size_property));
+    
+    var size_number = area.gte(thr_1).add(area.gte(thr_2));
+    
+    return fea.centroid().set("size_number", size_number);
+  });
+  
+  return area_discretization;
+  
+}
+// var Bd_sizeClass = classifySize(Bd_erased, 'Ha_erased', 3.1, 40.0);
+// Export.table.toAsset({
+//   collection: Bd_sizeClass,
+//   description: "Boundaries_sizeClass_pts",
+// })
+
+var Bd_sizeClass = ee.FeatureCollection("projects/millet-zju-2024/assets/Mining/Boundaries_sizeClass_pts");
+
+print("Bd_sizeClass", Bd_sizeClass.limit(3));
+
+
+Map.addLayer(ee.Image().byte().paint({
+  featureCollection: Bd_sizeClass,
+  color: "size_number",
+  width: 5,
+}),
+  {min:0, max:2, palette: ['#001fff', '#ff8f2f', '#0ede00']}, 
+  'Bd_sizeClass');

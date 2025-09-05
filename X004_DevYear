@@ -1,0 +1,296 @@
+/**** Start of imports. If edited, may not auto-convert in the playground. ****/
+var demo_refineBd = 
+    /* color: #d63000 */
+    /* shown: false */
+    /* displayProperties: [
+      {
+        "type": "marker"
+      },
+      {
+        "type": "rectangle"
+      }
+    ] */
+    ee.Geometry({
+      "type": "GeometryCollection",
+      "geometries": [
+        {
+          "type": "Point",
+          "coordinates": [
+            -116.38670648788968,
+            40.98144405867368
+          ]
+        },
+        {
+          "type": "Polygon",
+          "coordinates": [
+            [
+              [
+                -86.42157151824507,
+                38.17395343125301
+              ],
+              [
+                -86.42157151824507,
+                38.09253344968548
+              ],
+              [
+                -86.25471665984664,
+                38.09253344968548
+              ],
+              [
+                -86.25471665984664,
+                38.17395343125301
+              ]
+            ]
+          ],
+          "geodesic": false,
+          "evenOdd": true
+        }
+      ],
+      "coordinates": []
+    });
+/***** End of imports. If edited, may not auto-convert in the playground. *****/
+var annual = ee.ImageCollection("projects/sat-io/open-datasets/GLC-FCS30D/annual"),
+    five_year = ee.ImageCollection("projects/sat-io/open-datasets/GLC-FCS30D/five-years-map"),
+    Boundaries = ee.FeatureCollection("projects/ee-xujianpeng0305/assets/Mining/Boundaries_82078_row_area");
+
+
+var image_LCTS_1 = ee.ImageCollection(five_year).mosaic();
+var image_LCTS_2 = ee.ImageCollection(annual).mosaic();
+var image_LCTS = image_LCTS_1.addBands(image_LCTS_2);
+
+// print("Boundaries", Boundaries.limit(3));
+// print("image_LCTS", image_LCTS);
+// print(image_LCTS.bandNames());
+
+
+
+
+// Define a dictionary for legend and visualization
+var dict = {
+  "names": [
+    "Rainfed cropland",
+    "Herbaceous cover cropland",
+    "Tree or shrub cover (Orchard) cropland",
+    "Irrigated cropland",
+    "Open evergreen broadleaved forest",
+    "Closed evergreen broadleaved forest",
+    "Open deciduous broadleaved forest (0.15<fc<0.4)",
+    "Closed deciduous broadleaved forest (fc>0.4)",
+    "Open evergreen needle-leaved forest (0.15< fc <0.4)",
+    "Closed evergreen needle-leaved forest (fc >0.4)",
+    "Open deciduous needle-leaved forest (0.15< fc <0.4)",
+    "Closed deciduous needle-leaved forest (fc >0.4)",
+    "Open mixed leaf forest (broadleaved and needle-leaved)",
+    "Closed mixed leaf forest (broadleaved and needle-leaved)",
+    "Shrubland",
+    "Evergreen shrubland",
+    "Deciduous shrubland",
+    "Grassland",
+    "Lichens and mosses",
+    "Sparse vegetation (fc<0.15)",
+    "Sparse shrubland (fc<0.15)",
+    "Sparse herbaceous (fc<0.15)",
+    "Swamp",
+    "Marsh",
+    "Flooded flat",
+    "Saline",
+    "Mangrove",
+    "Salt marsh",
+    "Tidal flat",
+    "Impervious surfaces",
+    "Bare areas",
+    "Consolidated bare areas",
+    "Unconsolidated bare areas",
+    "Water body",
+    "Permanent ice and snow",
+    "Filled value"
+  ],
+  "colors": [
+    "#ffff64",
+    "#ffff64",
+    "#ffff00",
+    "#aaf0f0",
+    "#4c7300",
+    "#006400",
+    "#a8c800",
+    "#00a000",
+    "#005000",
+    "#003c00",
+    "#286400",
+    "#285000",
+    "#a0b432",
+    "#788200",
+    "#966400",
+    "#964b00",
+    "#966400",
+    "#ffb432",
+    "#ffdcd2",
+    "#ffebaf",
+    "#ffd278",
+    "#ffebaf",
+    "#00a884",
+    "#73ffdf",
+    "#9ebb3b",
+    "#828282",
+    "#f57ab6",
+    "#66cdab",
+    "#444f89",
+    "#c31400",
+    "#fff5d7",
+    "#dcdcdc",
+    "#fff5d7",
+    "#0046c8",
+    "#ffffff",
+    "#ffffff",
+    "#ffffff"
+  ],
+  "classes": [10, 11, 12, 20, 51, 52, 61, 62, 71, 72, 81, 82, 91, 92, 120, 121, 122, 
+                 130, 140, 150, 152, 153, 181, 182, 183, 184, 185, 186, 187, 190, 200, 
+                 201, 202, 210, 220, 0]
+};
+
+
+// Function to recode class values into sequential values starting from 1 onwards
+var recodeClasses = function(image) {
+  
+  // image = ee.Image(image);
+  
+  // var reclassed = image.remap(classes, ee.List.sequence(1, classes.length));
+  
+  // { 4: Dense vegetation, 3: sparse vegetation; 2: Cropland, 1: Mine, 0: unknown }
+  // var classes_new = ee.List.repeat(4, 18).cat(ee.List.repeat(3, 6)).cat([2,1,4,3,2,1,1,1,1,2,0,0]);
+  
+  var classes_old = [220, 183, 186, 187, 210, 184, 190, 200, 201, 202, 10, 11, 12, 20, 150, 152, 153, 51, 52, 61, 62, 71, 72, 81, 82, 91, 92, 120, 121, 122, 130, 140, 181, 182, 185]
+  var classes_new =  [0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4]
+
+  var reclassed = image.bandNames().map(function(band_name){
+    return image.remap(classes_old, classes_new, 0, band_name).rename([band_name]);
+  });
+  
+  // return ee.Image(ee.List(reclassed));
+  return ee.ImageCollection(reclassed).toBands();
+};
+
+
+image_LCTS = recodeClasses(image_LCTS);
+// print("image_LCTS", image_LCTS)
+
+
+
+
+ 
+var LC_1985 = five_year.select('b1').mosaic();
+
+
+var array_LCTS = ee.Image(image_LCTS).toArray();  // one dimension: 3 + 23 = 26
+
+
+
+
+
+// Map.addLayer(array_LCTS, {}, 'array_LCTS', false);
+
+
+
+function convert_index_to_year(index){
+  
+  var year = ee.Image(0)
+    .add(index.multiply(5).add(1985) .multiply(index.lt(3)).multiply(index.gte(0) ))   // 0 <= i < 3
+    .add(index.add(1998) .multiply(index.gte(3)))          // i >= 3
+
+  return year;
+}
+
+
+
+function detectDevelopment(){
+  
+  // flag first lang cover change types: 4=>1, 3=>1, 2=>1;
+  var img_eq_IS = image_LCTS.eq(1);
+  var arr_eq_IS = img_eq_IS.toArray();
+  
+  var img_eq_Vg = image_LCTS.eq(2).or(image_LCTS.eq(3)).or(image_LCTS.eq(4));
+  
+  var bands_dropLast = img_eq_Vg.bandNames().slice(0, -1);
+  
+  var img_eq_Vg_pad_pre_1 = ee.Image(0).addBands(img_eq_Vg.select(bands_dropLast));
+  
+  var target_index = img_eq_IS.and(img_eq_Vg_pad_pre_1).toArray();
+  
+  var arrayIndex = ee.Image(ee.Array(ee.List.sequence(0, 25)));
+  
+  var dev_index = arrayIndex.arrayMask(target_index)
+    .arrayPad([1], -1)
+    .arrayGet([0]).rename('dev_index');
+    
+  var dev_year =  convert_index_to_year(dev_index).rename('dev_year');
+    
+  return dev_year
+}
+
+
+var development = detectDevelopment();
+
+
+
+
+function detectReclamation(){
+  
+  
+  // src: source type;  dst: destination type.       src => dst
+  // flag first land cover change types: 
+  var img_eq_src = image_LCTS.eq(1);
+  
+  var img_eq_dst = image_LCTS.eq(2).or(image_LCTS.eq(3)).or(image_LCTS.eq(4));
+  
+  var bands_dropLast = img_eq_src.bandNames().slice(0, -1);
+  
+  var img_eq_src_pad_pre_1 = ee.Image(0).addBands(img_eq_src.select(bands_dropLast));
+  
+  var target_index = img_eq_dst.and(img_eq_src_pad_pre_1).toArray();
+  
+  var arrayIndex = ee.Image(ee.Array(ee.List.sequence(0, 25)));
+  
+  var change_index = arrayIndex.arrayMask(target_index)
+    .arrayPad([1], -1)
+    .arrayGet([0]).rename('change_index');
+    
+  var change_year =  convert_index_to_year(change_index).rename('rec_year');
+    
+  return change_year;
+}
+
+
+var reclamation = detectReclamation();
+// print("reclamation", reclamation);
+// Map.addLayer(reclamation.selfMask(), {min: 1985, max: 2022, palette: palette}, 'reclamation', false);
+
+
+
+
+// var classes = ['10', '11', '12', '20', '51', '52', '61', '62', '71', '72', '81', '82', '91', '92', '120', '121', '122', '130', '140', '150', '152', '153', '181', '182', '183', '184', '185', '186', '187', '190', '200', '201', '202', '210', '220', '0', ''];
+var yearList =  ['1985','1990','1995']
+for (var i = 2000; i <= 2022; i++){
+  yearList.push(i.toString());
+}
+
+
+var demo_pt = ee.Geometry.Point([-86.35632, 38.13686]);
+// Map.centerObject(demo_pt, 15);
+
+
+
+
+
+
+
+
+// Map.addLayer(development.selfMask().clip(subset_bd_M.geometry()), {min: 1985, max: 2022, palette: palette, opacity: 0.6}, 'development')
+
+
+var palettes = require('users/gena/packages:palettes');
+
+var palette = palettes.colorbrewer.RdYlGn[9];
+
+exports.development = development;
+exports.reclamation = reclamation;

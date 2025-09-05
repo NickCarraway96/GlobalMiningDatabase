@@ -1,0 +1,146 @@
+/**** Start of imports. If edited, may not auto-convert in the playground. ****/
+var LTr_demo3 = /* color: #d63000 */ee.FeatureCollection(
+        [ee.Feature(
+            ee.Geometry.Point([-102.35985842414907, 18.070519964434215]),
+            {
+              "system:index": "0"
+            }),
+        ee.Feature(
+            ee.Geometry.Point([-102.35399323890807, 18.052873699008387]),
+            {
+              "system:index": "1"
+            }),
+        ee.Feature(
+            ee.Geometry.Point([-102.36253339241149, 18.05542384690757]),
+            {
+              "system:index": "2"
+            })]);
+/***** End of imports. If edited, may not auto-convert in the playground. *****/
+
+var mines = ee.FeatureCollection("projects/millet-zju-2024/assets/Mining/Boundaries_74729_Erased_centroid_status_Region_sizeClass");
+
+
+function addNDVI(image){
+  var ndvi = image.normalizedDifference(['B8', 'B4']).rename('NDVI')
+  return image.addBands(ndvi);
+}
+
+
+function GetTimeLapse(region){
+
+  
+  var imgCol = linkGoogleCloudScorePlus(region);
+  
+  var year_list = ee.List.sequence(2018, 2023);
+  
+  function getAnnualImage_qualityMosaic_byNDVI(year){
+    
+    year = ee.Number(year);
+    
+    var imgCol_thisYear = imgCol.filterDate(ee.String(year.int()), ee.String(ee.Number(year.add(1)).int()));
+    
+    imgCol_thisYear = imgCol_thisYear.map(addNDVI);
+    
+    var annualImage = imgCol_thisYear.qualityMosaic('NDVI').select(['TCI_R','TCI_G','TCI_B']);
+    
+    
+    return ee.Image(annualImage).set('year', year);
+  }
+  
+  var image_list = year_list.map(getAnnualImage_qualityMosaic_byNDVI);
+  
+  return image_list;
+}
+
+function linkGoogleCloudScorePlus(region){
+      
+    var s2 = ee.ImageCollection('COPERNICUS/S2_SR_HARMONIZED');
+    var csPlus = ee.ImageCollection('GOOGLE/CLOUD_SCORE_PLUS/V1/S2_HARMONIZED');
+    
+    // var ROI = ee.Geometry.Point(-119.9087, 37.4159);
+    
+    var QA_BAND = 'cs';
+    var CLEAR_THRESHOLD = 0.60;
+    
+    var composite = s2
+        .filterBounds(region)
+        .linkCollection(csPlus, [QA_BAND])
+        .map(function(img) {
+          var clear = img.select(QA_BAND).gte(CLEAR_THRESHOLD).rename("clear");
+          return img.addBands(clear);
+        }).map(function(img){
+          
+          var clearBand = ee.Image(img).select('clear');
+          
+          return ee.Image(img).updateMask(clearBand);
+        })
+  
+  
+    return composite;
+  }
+
+var visParams = {bands: ['TCI_R', 'TCI_G', 'TCI_B'], min:0, max: 255};
+
+function displayImageList(imageList){
+  
+  for (var i=0; i < imageList.size().getInfo(); i++){
+    
+    var image = ee.Image(imageList.get(i));
+    
+    Map.addLayer(image, visParams, image.get('year').getInfo().toString(), false);
+  }
+  
+}
+
+
+
+
+function main(){
+  
+  var row = 33935 //75358  //43611;
+  
+  var region = mines.filter(ee.Filter.eq("Row", row)).first();
+  
+  region = ee.Feature(region).geometry();
+  
+  Map.centerObject(region, 15);
+  
+  var imageList = GetTimeLapse(region);
+  
+  imageList = ee.List(imageList);
+  
+  imageList.evaluate(function(imageListData){
+    
+    for (var i=0; i< imageListData.length; i++){
+      
+      var image = ee.Image(imageList.get(i));
+      
+      var imageName = image.get('year').getInfo().toString()
+      
+      var url = image.getThumbURL({
+        region: region,
+        dimensions: 512,
+        visParams: visParams,
+        format: "png",
+      });
+      // print(imageName + " : " + url)
+      
+      Map.addLayer(image, visParams, imageName, false);
+    }
+  })
+  // displayImageList(imageList);
+
+  // downloadImageList(imageList);  
+}
+
+main();
+
+Map.addLayer(mines, {}, 'mines', false);
+Map.addLayer(ee.Image().paint(mines, 0, 4), {palette: ['ff0000']}, "Boundary Erased", false);
+
+var squares_LTr_demo3 = LTr_demo3.map(function(fea){
+  return fea.buffer(15).bounds(1);
+})
+
+var paint_demo3 = ee.Image().byte().paint(squares_LTr_demo3);
+Map.addLayer(paint_demo3, {palette: ['ff0000']}, 'paint_demo3');

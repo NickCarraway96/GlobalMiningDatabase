@@ -1,0 +1,92 @@
+/**** Start of imports. If edited, may not auto-convert in the playground. ****/
+var Bd_M = ee.FeatureCollection("projects/ee-xujianpeng0305/assets/Mining/Boundaries_Maus"),
+    Bd_X = ee.FeatureCollection("projects/ee-xujianpeng0305/assets/Mining/Boundaries_xhp_2022"),
+    Bd_Union = ee.FeatureCollection("projects/ee-xujianpeng0305/assets/Mining/Boundaries_82078_row_area"),
+    Bd_stableGreen = ee.FeatureCollection("projects/ee-xujianpeng0305/assets/Mining/Boundaries_82078_stableGreenRatio"),
+    Bd_erased = ee.FeatureCollection("projects/ee-xujianpeng0305/assets/Mining/Boundaries_Erased_78245");
+/***** End of imports. If edited, may not auto-convert in the playground. *****/
+var maxError = 1;
+
+ 
+function mergePolygons(Ps1, Ps2){
+  var merged = Ps1.merge(Ps2);
+  
+  var dissolve = ee.FeatureCollection(merged).union(maxError).geometry(maxError).dissolve(maxError);
+  
+  var Ps3 = dissolve.geometries().map(function(p){
+      return ee.Feature(ee.Geometry(p), {});         // Firstly, convert a geometry into a feature
+
+  });
+  
+  
+  var Ps_new = ee.FeatureCollection(Ps3);
+  
+  var count = Ps_new.size();
+
+  return Ps_new
+    .set("polygonCount", count);
+}
+
+
+var Bd_MU = ee.FeatureCollection(mergePolygons(Bd_M, Bd_X));
+
+
+function describe_boundaries(feaCol){
+  
+  var feaList = feaCol.toList(feaCol.size());
+  
+  var step = 5000;
+  
+  function slice_feaList(start){
+    start = ee.Number(start)
+    var slice = feaList.slice(start, start.add(step));
+    
+    return ee.FeatureCollection(slice);
+  }
+  
+  var subsets = ee.List.sequence({
+    start: 0,
+    end: feaCol.size(),
+    step: step,
+  }).map(slice_feaList)
+  
+  var polygonCount = subsets.map(function(fc){return ee.FeatureCollection(fc).size()}).reduce(ee.Reducer.sum());
+ 
+  var Area = subsets.map(function(fc){return ee.FeatureCollection(fc).geometry(maxError).area(maxError)}).reduce(ee.Reducer.sum());
+ 
+ print("Boundaries of ", feaCol.get("contributer"))
+ print("polygonCount", polygonCount);
+ print("Area in sqkm", ee.Number(Area).divide(1e6))
+ print("------------------------------------------")
+ 
+  return 
+}
+
+
+
+describe_boundaries(Bd_M);
+describe_boundaries(Bd_X);
+describe_boundaries(Bd_stableGreen);
+print("Before discard, the size of Bd_erased: ", Bd_erased.size());
+Bd_erased = Bd_erased.filter(ee.Filter.lt('stableGreen', 0.8))
+describe_boundaries(Bd_erased);
+
+
+
+
+
+
+// print("Bd_stableGreen", Bd_stableGreen.limit(3));
+
+
+// Export.table.toDrive({
+//   collection: Bd_stableGreen,
+//   description: "Bd_stableGreen_82078",
+//   folder: "Austria",
+//   fileFormat: "CSV",
+//   selectors: ['Row', 'Hectare', 'stableGreen'],
+//   // fileNamePrefix:,
+//   // fileFormat: "SHP", // Error: Shapefiles cannot contain multiple geometry types; found 'LineString', 'Polygon'. (Error code: 3)
+//   // maxVertices:,
+//   // priority:,
+// })

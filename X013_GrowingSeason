@@ -1,0 +1,198 @@
+/**** Start of imports. If edited, may not auto-convert in the playground. ****/
+var northernHemisphere = /* color: #d63000 */ee.Geometry.Polygon(
+        [[[-180, 90],
+          [-180, 0],
+          [180, 0],
+          [180, 90]]]);
+/***** End of imports. If edited, may not auto-convert in the playground. *****/
+// WARNING: ERA5 ends at 2020-07-09
+// https://developers.google.com/earth-engine/datasets/catalog/ECMWF_ERA5_DAILY
+// 
+// Dataset Availability
+// 1979-01-02T00:00:00Z–2020-07-09T00:00:00Z
+
+
+var ERA = ee.ImageCollection('ECMWF/ERA5/DAILY')
+print("ERA.projection()", ERA.first().projection());
+
+
+var list_year = ee.List.sequence(1980, 2019);
+
+
+// Define a function to mask out pixels with temperature below 0°C.
+var IfFreezing = function(image) {
+  return image.gte(273.15);
+};
+
+
+
+function get_dateRange_year(year, North_hemisphere){
+
+  var startDate = ee.String(ee.Number(year).int())
+    .cat(ee.String(ee.Algorithms.If(North_hemisphere, '-01-01', '-07-01')));
+    
+  var endDate =  ee.String(ee.Number(year).add(1).int())
+    .cat(ee.String(ee.Algorithms.If(North_hemisphere, '-01-01', '-07-01')));
+  
+  // return ee.List([startDate, endDate]);
+  
+  var temp_year = ee.ImageCollection('ECMWF/ERA5/DAILY')
+    .filterDate(startDate, endDate)
+    .select('minimum_2m_air_temperature');
+  
+  var dayCount = temp_year.size();
+  
+  var temp_binAr = temp_year.map(IfFreezing)
+    .toBands()
+    .toArray();
+  
+  var result = extract_longest_sequence_in_1dArray(temp_binAr, dayCount);
+
+  var labels = ee.List.sequence(1, 366).map(function(i){return ee.String(ee.Number(i).int())});
+
+  return result.arrayFlatten([labels]);
+}
+
+
+
+function extract_longest_sequence_in_1dArray(binAr_1d, dayCount){
+    
+  dayCount = dayCount || 366;
+  
+  var ar = ee.Image(ee.Array([0])).arrayCat(binAr_1d, 0).arrayCat(ee.Image(ee.Array([0])), 0);
+  
+  // var dayCount = binAr_1d.arrayLength([0])
+  var ar_diff = ar.arraySlice(0, 1).subtract(ar.arraySlice(0,0,-1));
+  
+  var index = ee.Image(ee.Array(ee.List.sequence(0, dayCount)));
+  
+  // ar_diff = .mask(ar_diff)
+  var indices = index.arrayMask(ar_diff)
+  
+  var indices2 = indices.arrayReshape(ee.Image(ee.Array([-1, 2])), 2);
+  
+  // Calculate the lengths of each sequence
+  var lengths = indices2.arraySlice(1, 1).subtract(indices2.arraySlice(1, 0, 1))
+  
+  // Find the index of the longest sequence
+  var longest_seq_idx = lengths.arrayArgmax().arrayGet([0]);
+  
+  
+  var SOS = indices2.arrayGet(ee.Image([longest_seq_idx, 0])).rename("SOS").int();
+  var EOS = indices2.arrayGet(ee.Image([longest_seq_idx, 1])).rename("EOS").int();
+  
+  var result_1 = ee.Image(ee.Array([0])).arrayRepeat(0, SOS);
+  var result_2 = ee.Image(ee.Array([1])).arrayRepeat(0, EOS.subtract(SOS));
+  var result_3 = ee.Image(ee.Array([0])).arrayRepeat(0, ee.Image(366).subtract(EOS));
+  
+  var result = result_1.arrayCat(result_2, 0).arrayCat(result_3, 0).rename('denoised');
+  
+  return result
+}
+
+
+function get_dateRange_year_North(year){
+  return get_dateRange_year(year, true);
+}
+
+function get_dateRange_year_South(year){
+  return get_dateRange_year(year, false);
+}
+
+
+function estimate_Season(imgCol){
+
+  var thres = 0.90;
+  
+  var size = imgCol.size();
+  
+  var TS = imgCol.reduce(ee.Reducer.sum()).divide(size).gt(thres).toArray();
+  
+  var TS2 =  extract_longest_sequence_in_1dArray(TS);
+  
+  return TS2;
+}
+
+
+
+
+// Start of growing Season
+// var Season_North = list_year.map(get_dateRange_year_North);
+
+// Season_North = ee.ImageCollection(Season_North)
+// print("Season_North", Season_North);
+
+
+
+// var Season_North_P = estimate_Season_P90(Season_North);
+// print("Season_North_P", Season_North_P);
+
+
+// Map.addLayer(Season_North_P, {}, 'Season_North_P', false);
+
+
+var r = get_dateRange_year_South(2019);
+Map.addLayer(r, {}, 'r', false);
+print('r', r)
+
+
+
+
+
+// // Create a geometry representing the Northern Hemisphere.
+
+// var N_Hemp2 = ee.Geometry.Rectangle({
+//   coords: [[-180, 0], [180, 85]],
+//   geodesic: false, // Important for planar projections like 3857
+// });
+
+// Map.addLayer(N_Hemp2, {}, 'N_Hemp2', false);
+
+
+
+var Season_South = list_year.map(get_dateRange_year_South);
+Season_South = ee.ImageCollection(Season_South)
+
+
+var Season_South_P = estimate_Season(Season_South);
+print("Season_South_P", Season_South_P);
+
+Map.addLayer(Season_South_P, {}, 'Season_South_P', false);
+
+
+/***
+// Get the projection of the image
+var projection = ERA.first().projection();
+
+// Get the CRS (Coordinate Reference System) from the projection
+var crs = projection.crs();
+
+// Get the scale (nominal scale in meters) from the projection
+var scale = projection.nominalScale(); // 27829.9
+
+print('projection', projection);
+print('crs', crs);
+print('scale', scale);
+
+
+Export.image.toAsset({
+  image: Season_North_P,
+  description: 'UnfreeingSeason_North_P90',
+  region: N_Hemp2,
+  scale: scale.getInfo(),
+  crs: "EPSG:4326",
+  maxPixels: 1e13,
+})
+
+
+
+
+
+// var palettes = require('users/gena/packages:palettes');
+// var palette = palettes.colorbrewer.RdYlGn[9];
+
+
+// // Display the results.
+// Map.addLayer(growingSeason, {min: 0, max: 365, palette: palette}, 'Growing Season Length 2023', false);
+
+***/

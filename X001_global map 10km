@@ -1,0 +1,47 @@
+// Define your mining boundaries feature collection.
+var miningBoundaries = ee.FeatureCollection('projects/ee-xujianpeng0305/assets/Mining/Boundaries_Erased_78245');
+
+// var miningArea = ee.Image("projects/ee-xujianpeng0305/assets/Mining/Boundaries_Erased_78245_10km");
+// var miningArea_ha = ee.Image("projects/ee-xujianpeng0305/assets/Mining/Boundaries_Erased_78245_10km_miningArea_ha");
+var miningArea = ee.Image(100).byte().clipToCollection(miningBoundaries).unmask(0).float()
+
+
+// var miningArea_ha = ee.Image.pixelArea().multiply(miningArea).divide(1e6)
+var miningArea_ha = miningArea
+  .setDefaultProjection("epsg:4326")
+  // Force the next reprojection to aggregate instead of resampling.
+  .reduceResolution({
+    reducer: ee.Reducer.sum(),
+    maxPixels: 65535
+  })
+  // Request the data at the scale and projection of the MODIS image.
+  .reproject({
+    crs: "epsg:3857",
+    scale: 1e4,
+  })
+  // .multiply(ee.Image.pixelArea()).divide(6);
+  
+  
+  
+var region = ee.Algorithms.GeometryConstructors.BBox(-180, -60, 180, 85);
+
+Map.addLayer(region,{}, "region", false);
+
+
+
+
+// Export.image.toAsset({
+//   image: miningArea_ha,
+//   description: "Boundaries_Erased_78245_100km_miningArea_ha_2",
+//   scale: 1e5,
+//   // pyramidingPolicy: "sum",
+//   crs: "epsg:3857",   // 8857 for Equal Earth projection
+//   region: region,
+//   maxPixels: 1e13,
+// });
+
+var palettes = require('users/gena/packages:palettes');
+// var palette = palettes.matplotlib.magma[7];
+var palette = palettes.colorbrewer.RdGy[7].reverse();
+
+Map.addLayer(miningArea_ha.selfMask(), {min:0, max: 5, palette: palette}, "miningArea_ha", true);

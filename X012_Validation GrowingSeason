@@ -1,0 +1,103 @@
+/**** Start of imports. If edited, may not auto-convert in the playground. ****/
+var devMap = ee.Image("projects/millet-zju-2024/assets/Mining/devYearMap"),
+    samples_Dev = ee.FeatureCollection("projects/millet-zju-2024/assets/Mining/Valid_samples_Dev");
+/***** End of imports. If edited, may not auto-convert in the playground. *****/
+devMap = devMap.int();
+
+var imports = require('users/xujianpeng0305/MiningS:Publish/X004_DevYear');
+var palettes = require('users/gena/packages:palettes');
+var palette = palettes.colorbrewer.RdYlGn[9];
+
+var mines = ee.FeatureCollection("projects/millet-zju-2024/assets/Mining/Boundaries_74729_Erased_centroid_status_Region_sizeClass");
+
+Map.addLayer(devMap.selfMask().clipToCollection(mines), {min: 1990, max: 2022, palette: palette, opacity: 0.6}, 'development');
+// Map.addLayer(recMap.selfMask().clipToCollection(mines), {min: 1990, max: 2022, palette: palette, opacity: 0.6}, 'reclamation');
+
+
+// Validation of undisturbed vegetated region (Stable Green Region, SGR)
+
+var samples_SGR;
+
+
+print('devMap', devMap);
+
+
+
+// Validation of change date
+// Stratified sampling of DevYear and RecYear, 1000 for each group
+
+// var samples_Dev = devMap.stratifiedSample({
+// 	numPoints: 40,
+// 	classBand: 'dev_year',
+// // 	region:,
+// 	scale: 30,
+// //	projection:null,
+// 	seed: 0,
+// //	classValues:null,
+// //	classPoints:null,
+// 	dropNulls:true,
+// //	tileScale:true,
+// 	geometries: true,
+// });
+
+print('samples_Dev', samples_Dev.limit(3));
+
+Map.addLayer(samples_Dev, {}, 'samples_Dev');
+
+var samples_Rec;
+
+// Export.table.toAsset({
+//   collection: samples_Dev,
+// })
+
+
+// Define a function to mask out pixels with temperature below 0°C.
+var maskFreezing = function(image) {
+  return image.updateMask(image.gte(0));
+};
+
+// Define a function to calculate the longest continuous period of non-freezing temperatures.
+var calculateGrowingSeason = function(year, hemisphere) {
+  // Filter the TerraClimate dataset by year and hemisphere.
+  var startDate = hemisphere === 'north' ? year + '-01-01' : year + '-07-01';
+  var endDate = hemisphere === 'north' ? year + '-12-31' : (year + 1) + '-06-30';
+  var terraClimate = ee.ImageCollection('IDAHO_EPSCOR/TERRACLIMATE')
+    .filterDate(startDate, endDate)
+    .select('tmmn'); // Select minimum temperature band
+
+  // Apply the masking function to each image in the collection.
+  var nonFreezing = terraClimate.map(maskFreezing);
+
+  // Calculate the number of consecutive days with non-freezing temperatures.
+  var consecutiveDays = nonFreezing.map(function(image) {
+    var prev = image.unmask(0).subtract(1).multiply(image.mask());
+    return image.addBands(prev).reduce(ee.Reducer.max());
+  });
+
+  // Get the maximum number of consecutive days.
+  var maxConsecutiveDays = consecutiveDays.max();
+ 
+  // Return the growing season length as an image.
+  return maxConsecutiveDays.rename('growing_season');
+};
+
+// Calculate growing season for the year 2023.
+var growingSeasonNorth = calculateGrowingSeason(2023, 'north');
+var growingSeasonSouth = calculateGrowingSeason(2023, 'south');
+
+// Combine the results for both hemispheres.
+var growingSeason = ee.ImageCollection([growingSeasonNorth, growingSeasonSouth])
+  .mosaic();
+
+// Display the results.
+Map.addLayer(growingSeason, {min: 0, max: 365, palette: palette}, 'Growing Season Length 2023');
+
+// Export the results.
+Export.image.toAsset({
+  image: growingSeason,
+  description: 'global_growing_season_2023',
+  assetId: 'global_growing_season_2023',
+  scale: 1000, // Adjust scale as needed
+  region: ee.Geometry.Rectangle([-180, -90, 180, 90]), // Global extent
+  maxPixels: 1e13
+});

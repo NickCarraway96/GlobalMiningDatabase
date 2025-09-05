@@ -1,0 +1,76 @@
+// var myArray = ee.Array([0, 0, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 1, 1]);
+var myArray_0 = ee.Array([1, 1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 1, 0, 1]);
+// print("myArray", myArray);
+
+
+// GREAT idea to cat 0 to the head and tail
+var myArray = ee.Array.cat([[0], myArray_0, [0]], 0);
+
+print("myArray", myArray);
+
+// 0 -> 1
+var index_mask_head = myArray.slice(0,0,-1).not().and(myArray.slice(0,1));
+
+var index = ee.Array(ee.List.sequence(0, myArray.length().get([0]).subtract(2)));
+
+var index_head = index.mask(index_mask_head).add(1)
+print("index_head", index_head);
+
+// // 1 -> 0
+var index_mask_tail = myArray.slice(0,0, -1).and(myArray.slice(0,1).not())
+print("index_mask_tail", index_mask_tail);
+
+var index_tail = index.mask(index_mask_tail);
+print("index_tail", index_tail);
+
+
+  
+var lengths = index_tail.subtract(index_head).add(1)
+print("lengths:", lengths)
+
+
+
+
+
+function get_index_of_longestSegment(ar){
+  var max = ar.reduce(ee.Reducer.max(), [0]).get([0]);
+  
+  // var indexOfMax = ar.eq(max).multiply(ee.List.sequence(0, ar.length().get([0]).subtract(1)))
+    // .reduce(ee.Reducer.firstNonNull(), [0]).get([0]);
+    
+  var indexOfMax = ee.Array(ee.List.sequence(0, ar.length().get([0]).subtract(1))).mask(ar.eq(max))
+    .reduce(ee.Reducer.firstNonNull(), [0]).get([0]);
+    
+  return indexOfMax;
+}
+
+// function denoise_array(ar){
+  
+  
+  
+// }
+var IoL = get_index_of_longestSegment(lengths);
+print("get_index_of_largest", IoL)
+
+var head = index_head.get([IoL]);
+print("head", head);
+
+// var head = index_head.get([index_head.get([IoL])]);
+var tail = index_tail.get([IoL]);
+
+print("tail", tail);
+
+ 
+var denoised = ee.Array([0]).repeat(0, head)
+
+var part_head = ee.Array([0]).repeat(0, head)
+var part_middle = ee.Array([1]).repeat(0, tail.subtract(head).add(1));
+// var part_tail = ee.Array([0]).repeat(0, )
+
+var concat = ee.Array.cat([part_head, part_middle], 0);
+print("concat", concat);
+
+concat = concat.pad([myArray.length().get([0])], 0);
+
+print("concat", concat.slice(0, 1,-1))
+print("myArray_0", myArray_0)

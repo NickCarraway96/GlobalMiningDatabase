@@ -1,0 +1,126 @@
+// print("size: ", Bd_erased.size());  // 78245
+
+function filter_Bd_erased(){
+  
+  var Bd = ee.FeatureCollection("projects/ee-xujianpeng0305/assets/Mining/Boundaries_Erased_78245");
+  
+  var Bd_filtered = Bd.filter(ee.Filter.lt('stableGreen', 0.8));
+
+  function modify_Ha_erased(fea){
+    var Ha_erased = ee.Number(fea.get("Ha_erased")).divide(1e4);
+    return fea.set("Ha_erased", Ha_erased);
+  }
+  
+  Bd_filtered = Bd_filtered.map(modify_Ha_erased);
+  
+  Bd_filtered = Bd_filtered.filter(ee.Filter.lessThanOrEquals({
+    'leftField': 'Ha_erased',
+    'rightField': 'Hectare',
+  })).filter(ee.Filter.gt('Ha_erased', 0));
+ 
+  return Bd_filtered; 
+}
+
+var Bd_erased = filter_Bd_erased();
+
+print("size: ", Bd_erased.size()); // 74807
+
+
+print("Bd_erased", Bd_erased.limit(3));
+
+var maxError = 100;
+
+var Grids = Bd_erased.bounds(maxError, 'epsg:3857').coveringGrid('epsg:3857', 1e5);
+
+Map.addLayer(Grids.draw('ff0000', 2, 1), {}, 'Grids', false);
+
+// Grids = Grids.filterBounds(Bd_erased);  // Collection.geometry: Geometry has too many edges (2373816 > 2000000).
+// print("Grids.size()", Grids.size());
+
+// Function to recode class values into sequential values starting from 1 onwards
+var recodeClasses_mine = function(image) {
+  // Define the class values
+  var classes = [183, 184, 186, 187, 190, 200, 201, 202, 210];
+  var reclassed = image.remap(classes, ee.List.repeat(1, classes.length), 0);
+  return reclassed;
+};
+
+
+function get_BareSurface_2022(){
+  var annual = ee.ImageCollection("projects/sat-io/open-datasets/GLC-FCS30D/annual");
+  
+  var LC_2022 = annual.mosaic().select('b23');
+  
+  var Mine_2022 = recodeClasses_mine(LC_2022);
+  
+  return Mine_2022.rename('Mine_2022');
+}
+
+var BareSurface = get_BareSurface_2022();
+
+
+function calc_BSP_thisGrid(fea){
+  
+  var mines = ee.FeatureCollection(ee.List(fea.get('match')));
+  
+  var BSP_thisGrid = BareSurface.rename("BSP_2022").clipToCollection(mines)
+    .reduceRegion({
+      geometry: fea.geometry(),
+      scale: 30, 
+      maxPixels: 1e13,
+      bestEffort: true,
+      reducer: ee.Reducer.mean(),
+    });
+    
+  var Mine_geometry_thisGrid = mines.geometry().intersection(fea.geometry(), 10, "epsg:3857");
+  
+  var Mine_area = Mine_geometry_thisGrid.area(1, "epsg:3857").divide(1e4);
+  
+  return fea.set(BSP_thisGrid).set("Mine_ha", Mine_area).set('match', null);
+}
+
+
+function select_Grids(Grids, Mines){
+  
+  var Join = ee.Join.saveAll({
+    matchesKey: "match",
+    outer: false,
+  });
+  
+  var Filter = ee.Filter.intersects({leftField: '.geo', rightField: '.geo'});
+  
+  var Grids_match_Mines = Join.apply(Grids, Mines, Filter);
+  
+  var Grids_BSP = Grids_match_Mines.map(calc_BSP_thisGrid);
+  
+  return ee.FeatureCollection(Grids_BSP);
+}
+
+var Grids2 = select_Grids(Grids, Bd_erased);
+
+print("Grids2", Grids2.limit(2));
+
+// print("Grids.size()", Grids.size());  // 84534
+// print("Grids2.size()", Grids2.size());
+
+
+
+
+// for (var i = 0; i< 9; i++){
+//   var stepSize = 10000;
+  
+//   var subset_Grids = Grids.toList(stepSize, i * stepSize);
+  
+//   var subset_Grids_2 = select_Grids(subset_Grids, Bd_erased);
+  
+//   var descrip = "Grid_100km_BSP_2022_10k_" + i.toString();
+  
+//   Export.table.toAsset({
+//     collection: subset_Grids_2,
+//     description: descrip,
+//     assetId: "Mining/" + descrip,
+//   });
+// }
+
+
+

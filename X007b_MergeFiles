@@ -1,0 +1,57 @@
+
+function Merge_files(folder, file_prefix){
+  
+    
+  var assetList = ee.data.listAssets(folder);
+  
+  
+  var files_selected = assetList.assets.filter(function(asset){
+    return asset.id.match(file_prefix);
+  })
+  
+  
+  var files_selected_ids = files_selected.map(function(asset) {
+    return asset.id;
+  });
+  
+  print("files_selected_ids", files_selected_ids);
+
+  var list_feaCol = files_selected_ids.map(function(id){return ee.FeatureCollection(id)});
+  
+  var merged_feaCol = ee.FeatureCollection(list_feaCol).flatten();
+  
+  return merged_feaCol;
+}
+
+// var Grids = Merge_files("projects/ee-xujianpeng0305/assets/Mining", "Grid_100km_BSP_2022_10k_");
+// Grids = ee.FeatureCollection(Grids);
+
+var Grids = ee.FeatureCollection("projects/ee-xujianpeng0305/assets/Mining/Grid_100km_BSP_2022_5552");
+
+
+// print("Grids.size()", Grids.size()); //5552
+
+// Export.table.toAsset({
+//   collection: Grids,
+//   description: "Grid_100km_BSP_2022_5552"
+// })
+
+var Grids_paint = ee.Image().byte().paint({
+  featureCollection: Grids,
+  color: "BSP_2022",
+  width: 2,
+});
+
+
+var palettes = require('users/gena/packages:palettes');
+
+var palette = palettes.colorbrewer.RdYlBu[9];
+
+Map.addLayer(Grids_paint, {palette: palette, min: 0, max: 1}, 'Grids_paint');
+
+Export.table.toDrive({
+  collection: Grids,
+  description: "Grid_100km_BSP_2022_5552",
+  folder: "MacWin",
+  fileFormat: "SHP",
+})

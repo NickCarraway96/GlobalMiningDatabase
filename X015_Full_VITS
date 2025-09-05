@@ -1,0 +1,161 @@
+/**** Start of imports. If edited, may not auto-convert in the playground. ****/
+var Samples_Dev = ee.FeatureCollection("projects/millet-zju-2024/assets/Mining/Valid_samples_Dev");
+/***** End of imports. If edited, may not auto-convert in the playground. *****/
+var devMap = ee.Image("projects/millet-zju-2024/assets/Mining/devYearMap");
+    
+// Stratified sampling on Dev_Year. 40 per year, 25 years, totaling 1k.
+
+
+// imgCol: VI Time Series of greenest pixel composition
+var VITS;
+
+// -----------------------------------------------------------------------------------
+// 1. Define Region of Interest (ROI) - IMPORTANT:  REPLACE WITH YOUR ACTUAL ROI!
+// -----------------------------------------------------------------------------------
+
+// Option 1:  Draw a point/polygon in the map interface.  Then use:
+// var roi = ee.FeatureCollection(geometry); // 'geometry' is the default name.
+
+// Option 2:  Define a point geometry.
+// var roi = ee.Geometry.Point(-122.45, 37.75); // Example: San Francisco
+
+// Option 3: Define a rectangular geometry.
+// var roi = ee.Geometry.Rectangle([-122.55, 37.70, -122.35, 37.80]); // Example
+
+// Option 4: import from GEE asset
+// var roi = ee.FeatureCollection('projects/ee-your-project/assets/your-roi-asset-id');
+var roi = Samples_Dev;
+
+//For this example I will use a point
+
+// -----------------------------------------------------------------------------------
+// 2. Define Date Range
+// -----------------------------------------------------------------------------------
+
+
+
+// -----------------------------------------------------------------------------------
+// 3. Landsat Collection 2 Function
+// -----------------------------------------------------------------------------------
+function getLandsatCollection() {
+  // Function to get and process Landsat imagery for a single year
+  
+  var start = '1985-01-01'; // Landsat 5 TM data starts around here.
+  var end = '2024-12-31';   // Or use ee.Date(Date.now()) for the current date.
+
+  // Create an image collection of Landsat 4, 5, 7, 8, and 9 data.
+  var collection = ee.ImageCollection(
+    ee.ImageCollection('LANDSAT/LT04/C02/T1_L2').filterDate(start, end)
+      .merge(ee.ImageCollection('LANDSAT/LT05/C02/T1_L2').filterDate(start, end))
+      .merge(ee.ImageCollection('LANDSAT/LE07/C02/T1_L2').filterDate(start, end))
+      .merge(ee.ImageCollection('LANDSAT/LC08/C02/T1_L2').filterDate(start, end))
+      .merge(ee.ImageCollection('LANDSAT/LC09/C02/T1_L2').filterDate(start, end))
+  );
+
+
+    // Filter to the ROI and apply cloud masking.
+    collection = collection.filterBounds(roi);
+
+    // Function to apply scaling factors (Collection 2 specific).
+    function applyScaleFactors(image) {
+      var opticalBands = image.select('SR_B.').multiply(0.0000275).add(-0.2);
+      return image.addBands(opticalBands, null, true);
+    }
+
+    collection = collection.map(applyScaleFactors);
+
+  // Function to mask clouds and shadows using CFMASK.
+  function maskL457(image) {
+    var qaMask = image.select('QA_PIXEL').bitwiseAnd(parseInt('11111', 2)).eq(0);
+    var saturationMask = image.select('QA_RADSAT').eq(0);
+
+    // Apply the scaling factors to the appropriate bands.
+
+    // Calculate NDVI.
+    var ndvi = image.normalizedDifference(['SR_B4', 'SR_B3']).multiply(1000).rename('NDVI');
+ 
+    var ndwi = image.normalizedDifference(['SR_B2', 'SR_B5']).multiply(1000).rename('NDWI');
+      
+    var nbr = image.normalizedDifference(['SR_B4', 'SR_B5']).multiply(1000).rename('NBR');
+ 
+    var time = ee.Image(ee.Number(image.get('system:time_start'))).rename('time');
+   
+    // Return the masked and scaled image with NDVI.
+    return image.addBands([ndvi, ndwi, nbr, time]).int64().updateMask(qaMask).updateMask(saturationMask);
+  }
+  
+  function maskL89(image) {
+      var qaMask = image.select('QA_PIXEL').bitwiseAnd(parseInt('11111', 2)).eq(0);
+      var saturationMask = image.select('QA_RADSAT').eq(0);
+    
+      // Apply the scaling factors to the appropriate bands.
+    
+    
+      // Calculate NDVI.
+      var ndvi = image.normalizedDifference(['SR_B5', 'SR_B4']).multiply(1000).rename('NDVI');
+      
+      var ndwi = image.normalizedDifference(['SR_B3', 'SR_B6']).multiply(1000).rename('NDWI');
+      
+      var nbr = image.normalizedDifference(['SR_B5', 'SR_B6']).multiply(1000).rename('NBR');
+      
+      var time = ee.Image(ee.Number(image.get('system:time_start'))).rename('time');
+      
+      // Return the masked and scaled image with NDVI.
+      return image.addBands([ndvi, ndwi, nbr, time]).int64().updateMask(qaMask).updateMask(saturationMask);
+    }
+
+    // Apply the cloud masking function to the collection, different function for landsat 4/5/7 and 8/9
+    var filteredCollectionL457 = collection.filter(ee.Filter.inList('SPACECRAFT_ID',['LANDSAT_4','LANDSAT_5','LANDSAT_7'])).map(maskL457);
+    var filteredCollectionL89 = collection.filter(ee.Filter.inList('SPACECRAFT_ID',['LANDSAT_8','LANDSAT_9'])).map(maskL89);
+   
+    //Merge L457 and L89 collection
+    var filteredCollection = filteredCollectionL457.merge(filteredCollectionL89);
+    
+    return filteredCollection;
+}
+
+
+// -----------------------------------------------------------------------------------
+// 4. Calculate Annual Maximum NDVI
+// -----------------------------------------------------------------------------------
+
+var LandsatCol = getLandsatCollection();
+
+// image of 2D array
+var Landsat_array = ee.ImageCollection(LandsatCol).select(['NDVI', 'NDWI', 'NBR', 'time']).toArray();
+
+
+
+
+var batchSize = 10;
+
+
+
+for (var i=2; i<100; i++){
+  
+  var list_Samples_Dev = Samples_Dev.toList(batchSize, i*batchSize);
+  
+  var subset_Samples_Dev = ee.FeatureCollection(list_Samples_Dev);
+  
+  var lt_samples = Landsat_array.reduceRegions(subset_Samples_Dev, ee.Reducer.first(), 30, 'epsg:3857')
+  
+  Export.table.toDrive({
+    collection: lt_samples,
+    description: 'Samples_Dev_Full_VITS_result_as_FeaCol_10_batch_'+i.toString(),
+    folder: 'Mining',
+  //	fileNamePrefix:,
+    fileFormat: 'GeoJSON',
+  //	selectors:,
+  //	maxVertices:,
+  //	priority:,
+  })
+  
+}
+
+
+// // load the LandTrendr.js module
+// var ltgee = require('users/emaprlab/public:Modules/LandTrendr.js'); 
+
+
+
+

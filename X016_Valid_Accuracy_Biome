@@ -1,0 +1,52 @@
+/**** Start of imports. If edited, may not auto-convert in the playground. ****/
+var samples_Dev = ee.FeatureCollection("projects/millet-zju-2024/assets/Mining/Valid_samples_Dev"),
+    Samples_Dev2 = ee.FeatureCollection("projects/millet-zju-2024/assets/Mining/Samples_Dev_Validation_1k");
+/***** End of imports. If edited, may not auto-convert in the playground. *****/
+var EcoRegions = ee.FeatureCollection("projects/ee-xujianpeng0305/assets/FieldSize/Terrestrial_Ecoregions");
+
+print("EcoRegions", EcoRegions.limit(3));
+// print("size", EcoRegions.size());
+
+print("WWF_MHTNAM", EcoRegions.aggregate_count_distinct("WWF_MHTNAM"));
+print("WWF_MHTNAM", EcoRegions.distinct("WWF_MHTNAM").aggregate_array("WWF_MHTNAM"));
+
+
+
+  
+  
+    
+function join_ecoregion(points, polygons){
+  
+  var Joins = ee.Join.saveFirst({matchKey: 'Key'});
+  
+  var spatialFilter = ee.Filter.intersects({
+    leftField: '.geo',
+    rightField: '.geo',
+  });
+  
+  var intersectJoined = Joins.apply(points, polygons, spatialFilter)
+  
+  
+  var points_with_polygonProperty = intersectJoined.map(function(fea){
+      var its_polygon = ee.Feature(fea.get('Key'));
+      return ee.Feature(fea).copyProperties(its_polygon, ['WWF_MHTNUM', 'WWF_MHTNAM']).set('Key', null);
+    })
+  
+  return points_with_polygonProperty;
+}
+
+
+var Samples2 = join_ecoregion(Samples_Dev2, EcoRegions);
+
+print("Samples2", Samples2.limit(3));
+
+Export.table.toDrive({
+  collection: Samples2,
+  description: "Valid_samples_Dev_1k_Biome",
+  folder: 'Mining',
+//  fileNamePrefix:,
+  fileFormat: "SHP",
+//  selectors:,
+//  maxVertices:,
+//  priority:,
+})

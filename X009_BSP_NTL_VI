@@ -1,0 +1,215 @@
+// print("size: ", Bd_erased.size());  // 78245
+
+function filter_Bd_erased(){
+  
+  var Bd = ee.FeatureCollection("projects/ee-xujianpeng0305/assets/Mining/Boundaries_Erased_78245");
+  
+  var Bd_filtered = Bd.filter(ee.Filter.lt('stableGreen', 0.8));
+
+  function modify_Ha_erased(fea){
+    var Ha_erased = ee.Number(fea.get("Ha_erased")).divide(1e4);
+    return fea.set("Ha_erased", Ha_erased);
+  }
+  
+  Bd_filtered = Bd_filtered.map(modify_Ha_erased);
+  
+  Bd_filtered = Bd_filtered.filter(ee.Filter.lessThanOrEquals({
+    'leftField': 'Ha_erased',
+    'rightField': 'Hectare',
+  })).filter(ee.Filter.gt('Ha_erased', 0));
+ 
+  return Bd_filtered; 
+}
+
+var Bd_erased = filter_Bd_erased();
+ 
+print("size: ", Bd_erased.size()); // 74807
+
+
+print("Bd_erased", Bd_erased.limit(3));
+
+
+// NTL 463.83 meters, monthly
+function composite_annual_max_NTL(startYear, endYear){
+  
+  // Create a list of years to iterate over.
+  var years = ee.List.sequence(startYear, endYear);
+  
+  // Function to create an annual composite.
+  var createAnnualComposite = function(year) {
+    var startDate = ee.Date.fromYMD(year, 1, 1);
+    var endDate = startDate.advance(1, 'year');
+  
+    var composite = ee.ImageCollection('NOAA/VIIRS/DNB/MONTHLY_V1/VCMSLCFG')
+                      .filterDate(startDate, endDate)
+                      .select('avg_rad')
+                      .max()
+                      .set('year', year); // Add year as a property
+  
+    return composite;
+  };
+  
+  // Map the function over the list of years.
+  var annualComposites = years.map(createAnnualComposite);
+  
+  return ee.ImageCollection(annualComposites);
+}
+
+var NTL_TS = composite_annual_max_NTL(2019, 2023);
+print("NTL_TS", NTL_TS);
+
+
+
+// MODIS NDVI 250m
+
+function composite_annual_max_NDVI(startYear, endYear){
+  
+  // Create a list of years to iterate over.
+  var years = ee.List.sequence(startYear, endYear);
+  
+  var MOD13Q1 = ee.ImageCollection("MODIS/061/MOD13Q1"),
+  MYD13Q1 = ee.ImageCollection("MODIS/061/MYD13Q1");
+  
+  // Function to create an annual composite.
+  var createAnnualComposite = function(year) {
+    var startDate = ee.Date.fromYMD(year, 1, 1);
+    var endDate = startDate.advance(1, 'year');
+  
+    var composite = MOD13Q1.merge(MYD13Q1)
+                      .select("NDVI")
+                      .filterDate(startDate, endDate)
+                      .max()
+                      .set('year', year); // Add year as a property
+  
+    return composite;
+  };
+  
+  // Map the function over the list of years.
+  var annualComposites = years.map(createAnnualComposite);
+  
+  return ee.ImageCollection(annualComposites);
+}
+
+
+
+var NDVI_TS = composite_annual_max_NDVI(2019, 2023);
+print("NDVI_TS", NDVI_TS);
+
+
+// Function to recode class values into sequential values starting from 1 onwards
+var recodeClasses_mine = function(image) {
+  // Define the class values
+  var classes = [183, 184, 186, 187, 190, 200, 201, 202, 210];
+  var reclassed = image.remap(classes, ee.List.repeat(1, classes.length), 0);
+  return reclassed.rename("BSP");
+};
+
+
+function get_BareSurface_last4years(){
+  var annual = ee.ImageCollection("projects/sat-io/open-datasets/GLC-FCS30D/annual");
+    // .map(recodeClasses_mine); // 2000 to 2022
+  
+  var last4years = annual.mosaic().slice(-4);  // 2019 ~ 2022
+  
+  var imgCol = ee.ImageCollection.fromImages(last4years.bandNames().map(function(bandName){
+    // return last4years.select(bandName); // ERROR!
+    var year = ee.Number.parse(ee.String(bandName).slice(1)).add(1999);
+    
+    return last4years.select([bandName]).set('year', year);
+  }))
+  
+  var remapped = imgCol.map(recodeClasses_mine)
+  
+  return remapped;
+}
+
+
+
+
+
+var BS_last4years = get_BareSurface_last4years();
+print("BS_last4years", BS_last4years);
+
+
+
+
+
+function prepare_tuple_row_year_value(feaCol, imgCol, scale){
+  
+  function reduceRegion_imgCol(fea){
+    
+    var zonalStat_imgs = imgCol.toList(imgCol.size()).map(function(img){
+      var stat = ee.Image(img).reduceRegion({
+        geometry: fea.geometry(),
+        reducer: ee.Reducer.mean(),
+        scale: scale,
+        maxPixels: 1e12,
+      });
+      
+      return ee.Feature(fea).set(stat).copyProperties(img, ['year']);
+    })
+    
+    return ee.FeatureCollection(zonalStat_imgs);
+  }
+  var tuples = ee.FeatureCollection(feaCol).map(reduceRegion_imgCol).flatten();
+  
+  return tuples;
+}
+
+
+
+var tuples_NDVI = prepare_tuple_row_year_value(Bd_erased, NDVI_TS, 250);
+var tuples_NTL = prepare_tuple_row_year_value(Bd_erased, NTL_TS, 463);
+var tuples_BSP = prepare_tuple_row_year_value(Bd_erased, BS_last4years, 30);
+
+print("tuples_BSP", tuples_BSP.limit(3));
+
+
+
+// Export.table.toDrive({
+//   collection: tuples_BSP,
+//   description: "Data4MKtrend_BSP_2019_2022",
+//   selectors: ['Row', 'year', 'BSP'],
+//   fileFormat: "CSV",
+//   folder: 'Mining',
+// })
+
+
+
+for (var i =0; i<= 7; i++){
+
+  var filename = "Data4MKtrend_BSP_2019_2022_10k_"+i.toString();
+  
+  var Bd_erased_subset = Bd_erased.toList(1e4, i * 1e4);
+ 
+
+  var tuples_BSP_subset = prepare_tuple_row_year_value(Bd_erased_subset, BS_last4years, 30);
+
+  
+  Export.table.toDrive({
+    collection: tuples_BSP_subset,
+    description: filename,
+    folder: "Mining",
+    fileFormat: "CSV",
+    selectors: ['Row', 'year', 'BSP'],
+  }) 
+ 
+}
+
+// Export.table.toDrive({
+//   collection: tuples_NDVI,
+//   description: "Data4MKtrend_NDVI_2019_2023",
+//   selectors: ['Row', 'year', 'NDVI'],
+//   fileFormat: "CSV",
+//   folder: 'Mining',
+// })
+
+
+// Export.table.toDrive({
+//   collection: tuples_NTL,
+//   description: "Data4MKtrend_NTL_2019_2023",
+//   selectors: ['Row', 'year', 'avg_rad'],
+//   fileFormat: "CSV",
+//   folder: 'Mining',
+// })
+
